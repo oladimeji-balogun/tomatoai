@@ -171,3 +171,34 @@ Implemented the first property-based test using Hypothesis in `model/tests/test_
 - tasks 2.3-2.4 (optional): naming convention property test and unit tests for config values.
 - task 3: augmentation module implementation is next required task.
 - consider whether to consolidate all property tests into a single `test_properties.py` or keep them co-located with unit tests per module.
+
+## 2026-06-22 - Property test for config naming convention
+
+**Task reference:** 2.3 Write property test: config constant naming convention
+**Paper section:** 3.1 Methodology (verification strategy), 3.3 Correctness properties
+
+### What was done
+
+Implemented Property 2 from the design document in `model/tests/test_config.py`. the test validates that every public constant exported by `config.py` follows SCREAMING_SNAKE_CASE naming convention (regex `^[A-Z][A-Z0-9_]*$`). uses `hypothesis.strategies.sampled_from()` to draw from the list of all public names in the config module, filtering out dunder and private attributes.
+
+### Key decisions and rationale
+
+- used `dir(config)` filtered by `not name.startswith("_")` to dynamically discover all public symbols. this means the test automatically covers new constants added to config without manual updates.
+- `sampled_from` strategy is the right fit here - we have a finite set of real names to validate, not generated strings. hypothesis will still run 100 examples, sampling with replacement, which gives confidence across the full set.
+- compiled the regex once at module level (`_SCREAMING_SNAKE_CASE`) to avoid per-example overhead. minor optimization but good practice.
+
+### Quantitative observations (if any)
+
+- 12 public constants currently exported by config module, all passing the naming convention check.
+- test runs in ~0.19 seconds combined with the splits property test.
+
+### Figures/tables this enables
+
+- strengthens the "correctness properties" narrative in section 3.3. can cite 2 verified configuration invariants (value and naming) as part of the 25-property suite.
+- appendix property table entry for property 2.
+
+### Open questions or next steps
+
+- task 2.4 (optional): unit tests for specific config values and types.
+- task 3: augmentation module is the next required implementation task.
+- the naming convention test also acts as a lint guard - if someone adds a lowercase constant to config, the property test fails immediately.
