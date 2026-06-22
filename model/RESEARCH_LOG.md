@@ -105,3 +105,38 @@ n/a directly - but these fixtures underpin all property-based test results that 
 
 - task 2: implement config.py with all constants (these fixtures reference the expected class count and image size but config.py will be the single source of truth).
 - consider whether conftest fixtures should import from config.py once it exists, or stay independent for isolation.
+
+## 2026-06-22 - Central configuration module
+
+**Task reference:** 2.1 Create model/src/config.py with all constants
+**Paper section:** 3.1 Methodology (experimental setup), 3.2 Hyperparameters
+
+### What was done
+
+Created `model/src/config.py` as the single source of truth for all pipeline hyperparameters and constants. the module is pure data - no functions, no classes. other modules import constants directly. defined: IMAGE_SIZE (224,224), NUM_CLASSES (10), BATCH_SIZE (32), EPOCHS (30), LEARNING_RATE (1e-4), split ratios (0.70/0.15/0.15), RANDOM_SEED (42), CONFIDENCE_THRESHOLD (0.6), DISEASE_CLASSES (10 ordered labels from plantvillage tomato subset), and SUPPORTED_BACKBONES (mobilenetv2, efficientnetb0, resnet50).
+
+### Key decisions and rationale
+
+- pure module-level constants with type annotations. no config class, no dataclass, no env loading - keeps it dead simple and importable without instantiation.
+- SCREAMING_SNAKE_CASE enforced as per requirement 1.9 and python convention for module-level constants.
+- CONFIDENCE_THRESHOLD set at 0.6 as the boundary between "confident" and "uncertain" predictions. this is a tunable value for the paper's confidence analysis.
+- disease class ordering matches the alphabetical directory listing from plantvillage kaggle dataset. this ensures label indices are consistent across data loading and evaluation.
+- splits sum to exactly 1.0 (0.70 + 0.15 + 0.15) for clean partitioning with no leftover samples.
+
+### Quantitative observations (if any)
+
+- 3 backbone architectures to compare (mobilenetv2, efficientnetb0, resnet50) - this drives the comparison table in results.
+- 30 epochs with patience=5 early stopping means actual training likely 15-25 epochs per backbone.
+- 1e-4 learning rate is standard for transfer learning fine-tuning literature.
+
+### Figures/tables this enables
+
+- table 1 (hyperparameter summary) in methodology section - can be generated directly from this module.
+- table 2 (backbone comparison) is shaped by SUPPORTED_BACKBONES.
+- the confidence threshold analysis in section 4 uses CONFIDENCE_THRESHOLD as the cutoff.
+
+### Open questions or next steps
+
+- task 2.2-2.4: optional property and unit tests for config validation (splits sum to 1.0, naming convention).
+- task 3: augmentation module is next in the dependency chain.
+- consider whether to parameterize CONFIDENCE_THRESHOLD via CLI for sensitivity analysis in the paper.
