@@ -202,3 +202,69 @@ Implemented Property 2 from the design document in `model/tests/test_config.py`.
 - task 2.4 (optional): unit tests for specific config values and types.
 - task 3: augmentation module is the next required implementation task.
 - the naming convention test also acts as a lint guard - if someone adds a lowercase constant to config, the property test fails immediately.
+
+## 2026-06-22 - Unit tests for config constant values and types
+
+**Task reference:** 2.4 Write unit tests for config constants
+**Paper section:** 3.1 Methodology (verification strategy), 3.2 Hyperparameters
+
+### What was done
+
+Added a `TestConfigConstantValues` class to `model/tests/test_config.py` containing 14 unit tests that verify each config constant has the exact expected value and correct Python type. covers IMAGE_SIZE, NUM_CLASSES, BATCH_SIZE, EPOCHS, LEARNING_RATE, TRAIN_SPLIT, VAL_SPLIT, TEST_SPLIT, RANDOM_SEED, CONFIDENCE_THRESHOLD, DISEASE_CLASSES, and SUPPORTED_BACKBONES. also verifies DISEASE_CLASSES has exactly 10 elements, contains only strings, and has no duplicates.
+
+### Key decisions and rationale
+
+- unit tests complement the existing property tests (properties 1 and 2) by pinning exact values rather than checking structural invariants. if someone changes BATCH_SIZE from 32 to 64, the unit test catches it while the property tests wouldn't.
+- verified both value and type for each constant. this prevents subtle bugs where e.g. LEARNING_RATE becomes an int through accidental assignment.
+- added a no-duplicates check on DISEASE_CLASSES as an extra integrity guard - duplicate labels would silently corrupt class mapping.
+- kept assertions simple and one-concern-per-test for clear failure messages.
+
+### Quantitative observations (if any)
+
+- 16 total tests in test_config.py now (2 property + 14 unit), all passing in ~0.19 seconds.
+- full test suite (including fixture smoke tests) passes cleanly.
+
+### Figures/tables this enables
+
+- the pinned constant values directly populate table 1 (hyperparameter summary) in the methodology section. reviewers can cross-reference the paper table against the test suite for reproducibility evidence.
+- supports the "all configuration is centralized and tested" claim in section 3.
+
+### Open questions or next steps
+
+- task 3: augmentation module implementation is next in the dependency chain.
+- config module is now fully tested (2 property tests + 14 unit tests). any future constant additions will be caught by the naming convention property test and should get a corresponding unit test added.
+
+## 2026-06-22 - Augmentation pipeline for Nigerian field conditions
+
+**Task reference:** 3.1 Create model/src/augmentation.py
+**Paper section:** 3.2 Methodology (data augmentation), 3.3 Training strategy
+
+### What was done
+
+Implemented `model/src/augmentation.py` with a single public function `build_augmentation_pipeline(training: bool = True)` that returns a `tf.keras.Sequential` model. training mode stacks six Keras preprocessing layers designed to simulate the variability of field photography in Nigerian smallholder farms: brightness shifts (0.4), contrast jitter (0.3), horizontal+vertical flips, rotation (0.1), zoom (0.1), and gaussian noise (0.02). inference mode returns an empty Sequential acting as identity passthrough.
+
+### Key decisions and rationale
+
+- used keras preprocessing layers rather than tf.image ops or albumentation. these layers integrate directly into the model graph, meaning augmentation is only active during training=True calls and automatically disabled at inference. eliminates train/serve skew without needing explicit conditionals at prediction time.
+- chose `tf.keras.Sequential` as the container rather than a functional model or raw layer list. Sequential gives us `.layers` introspection for testing and a clean callable interface. the empty Sequential for inference mode is the simplest identity representation.
+- layer order follows the design spec exactly. brightness and contrast first (photometric), then geometric transforms (flip, rotate, zoom), then noise last. noise after geometric transforms avoids interpolation smoothing the noise out.
+- GaussianNoise with stddev=0.02 is subtle enough to not degrade clean images but helps the model handle sensor noise from lower-end phone cameras common in the target deployment region.
+- named the Sequential models ("augmentation_training" / "augmentation_inference") to make debugging model summaries easier.
+
+### Quantitative observations (if any)
+
+- 6 augmentation layers in training mode, 0 in inference mode.
+- output shape preserved exactly (batch, 224, 224, 3) - verified programmatically.
+- module imports and executes cleanly on cpu-only environment (~1.5s cold start for tf import).
+
+### Figures/tables this enables
+
+- table in section 3.2 listing each augmentation type with its parameter value and the field condition it simulates (e.g. RandomBrightness -> variable sunlight/shade in open fields).
+- qualitative figure showing original vs augmented image samples across the 6 transforms.
+- supports the "domain adaptation" argument in section 5 (discussion) - augmentations chosen specifically for nigerian farming conditions rather than generic imagenet augmentation.
+
+### Open questions or next steps
+
+- tasks 3.2-3.4 (optional): property tests for identity passthrough and output range preservation.
+- task 4: dataset loading module that will apply this augmentation pipeline to the training split.
+- consider whether to add a rescaling/clipping layer at the end to enforce [0,1] output range, or trust that the individual layers preserve bounds. current design relies on keras layer implementations respecting input range.

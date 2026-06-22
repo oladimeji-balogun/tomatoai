@@ -50,3 +50,66 @@ class TestConfigConstantNamingConvention:
         assert _SCREAMING_SNAKE_CASE.match(name), (
             f"constant '{name}' does not follow SCREAMING_SNAKE_CASE convention"
         )
+
+
+# --- unit tests for config constant values and types ---
+
+
+class TestConfigConstantValues:
+    """unit tests verifying each config constant has the expected value and type."""
+
+    def test_image_size(self) -> None:
+        assert config.IMAGE_SIZE == (224, 224)
+        assert isinstance(config.IMAGE_SIZE, tuple)
+
+    def test_num_classes(self) -> None:
+        assert config.NUM_CLASSES == 10
+        assert isinstance(config.NUM_CLASSES, int)
+
+    def test_batch_size(self) -> None:
+        assert config.BATCH_SIZE == 32
+        assert isinstance(config.BATCH_SIZE, int)
+
+    def test_epochs(self) -> None:
+        assert config.EPOCHS == 30
+        assert isinstance(config.EPOCHS, int)
+
+    def test_learning_rate(self) -> None:
+        assert config.LEARNING_RATE == 1e-4
+        assert isinstance(config.LEARNING_RATE, float)
+
+    def test_train_split(self) -> None:
+        assert config.TRAIN_SPLIT == 0.70
+        assert isinstance(config.TRAIN_SPLIT, float)
+
+    def test_val_split(self) -> None:
+        assert config.VAL_SPLIT == 0.15
+        assert isinstance(config.VAL_SPLIT, float)
+
+    def test_test_split(self) -> None:
+        assert config.TEST_SPLIT == 0.15
+        assert isinstance(config.TEST_SPLIT, float)
+
+    def test_random_seed(self) -> None:
+        assert config.RANDOM_SEED == 42
+        assert isinstance(config.RANDOM_SEED, int)
+
+    def test_confidence_threshold(self) -> None:
+        assert config.CONFIDENCE_THRESHOLD == 0.6
+        assert isinstance(config.CONFIDENCE_THRESHOLD, float)
+
+    def test_disease_classes_length(self) -> None:
+        assert len(config.DISEASE_CLASSES) == 10
+
+    def test_disease_classes_is_list_of_strings(self) -> None:
+        assert isinstance(config.DISEASE_CLASSES, list)
+        assert all(isinstance(c, str) for c in config.DISEASE_CLASSES)
+
+    def test_disease_classes_no_duplicates(self) -> None:
+        assert len(config.DISEASE_CLASSES) == len(set(config.DISEASE_CLASSES))
+
+    def test_supported_backbones(self) -> None:
+        assert config.SUPPORTED_BACKBONES == [
+            "mobilenetv2", "efficientnetb0", "resnet50"
+        ]
+        assert isinstance(config.SUPPORTED_BACKBONES, list)
