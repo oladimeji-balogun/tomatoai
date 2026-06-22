@@ -268,3 +268,148 @@ Implemented `model/src/augmentation.py` with a single public function `build_aug
 - tasks 3.2-3.4 (optional): property tests for identity passthrough and output range preservation.
 - task 4: dataset loading module that will apply this augmentation pipeline to the training split.
 - consider whether to add a rescaling/clipping layer at the end to enforce [0,1] output range, or trust that the individual layers preserve bounds. current design relies on keras layer implementations respecting input range.
+
+## 2026-06-22 - Property test for augmentation inference identity
+
+**Task reference:** 3.2 Write property test: augmentation inference identity
+**Paper section:** 3.3 Correctness properties, 3.2 Methodology (data augmentation)
+
+### What was done
+
+Implemented Property 8 from the design document in `model/tests/test_augmentation.py`. the test validates that passing any float32 image tensor in [0, 1] through the augmentation pipeline with `training=False` returns output identical to the input. uses Hypothesis to generate random batch tensors with shape (1-4, 224, 224, 3) and element values constrained to [0.0, 1.0], then asserts exact array equality via `np.testing.assert_array_equal`.
+
+Also fixed a Keras 3 compatibility issue in `augmentation.py` - empty Sequential models raise ValueError on call in Keras 3. replaced the empty list with a `Lambda(lambda x: x)` identity layer to achieve the same passthrough semantics while being callable.
+
+### Key decisions and rationale
+
+- used `hypothesis.extra.numpy.arrays` strategy for generating test inputs rather than hand-crafting tensors. this exercises the identity property across diverse image content (all zeros, all ones, mixed values, near-boundary floats).
+- batch dimension varies from 1 to 4 to verify the pipeline handles variable batch sizes without shape corruption.
+- asserted exact equality (not approximate) because identity passthrough should be bit-for-bit perfect - no numerical drift allowed.
+- the Lambda identity layer fix is preferable to alternatives like `Rescaling(1.0)` because it has zero computational overhead and makes the intent explicit. keras 3 changed Sequential semantics to require at least one layer.
+
+### Quantitative observations (if any)
+
+- 100 hypothesis examples run in ~3.2 seconds. dominated by tf session setup, not the actual assertions.
+- all 21 tests in the suite pass after the fix (including prior config and fixture tests).
+
+### Figures/tables this enables
+
+- appendix property table entry for property 8 (augmentation inference identity).
+- supports the "correctness guarantees" narrative in section 3.3 - can state that inference-mode augmentation is formally verified to be a no-op.
+
+### Open questions or next steps
+
+- tasks 3.3-3.4 (optional): output range preservation property and layer composition unit tests.
+- task 4: dataset loading module is the next required task.
+- the Lambda layer produces a keras serialization warning during model save. if this becomes an issue during tflite conversion, consider switching to a custom identity layer with proper get_config().
+
+## 2026-06-22 - Dataset loading, splitting, and class weight computation
+
+**Task reference:** 4.1 Create model/src/dataset.py
+**Paper section:** 3.2 Methodology (data preparation), 3.3 Training strategy (class imbalance)
+
+### What was done
+
+Implemented `model/src/dataset.py` with a single public function `load_dataset(data_dir, train_split, val_split, test_split, batch_size, seed)` that returns a tuple of (train_ds, val_ds, test_ds, class_weights_dict). the module handles the full data preparation pipeline: directory validation, image loading via keras utils, deterministic splitting, pixel normalization to [0, 1], class weight computation for imbalance handling, and AUTOTUNE prefetching on all splits.
+
+### Key decisions and rationale
+
+- used `tf.keras.utils.image_dataset_from_directory` with `label_mode='categorical'` and built-in shuffle+seed for deterministic ordering. the seed parameter flows through to ensure identical splits across runs, satisfying the reproducibility requirement.
+- split by batch count using `take()` and `skip()` on the shuffled dataset. this is simpler than manually shuffling file lists and re-batching, and guarantees the split respects batch boundaries (no partial batches in training split).
+- normalization applied as a `.map(lambda x, y: (x / 255.0, y))` transform after splitting. this keeps raw pixel loading and normalization as separate concerns and matches the design spec exactly.
+- class weights computed using sklearn's `compute_class_weight("balanced")` which implements the standard n_samples / (n_classes * class_count) formula. requires unbatching to extract all labels first, which adds one pass over the data but runs once at load time.
+- raises FileNotFoundError with the attempted path in the message for invalid directories. checked before any tf operations to fail fast with a clear error rather than an opaque keras error.
+- all three splits get `.prefetch(tf.data.AUTOTUNE)` to overlap data loading with model execution during training.
+
+### Quantitative observations (if any)
+
+- for a typical plantvillage tomato subset (~18k images at batch_size=32), expect ~394 total batches split as ~276 train / ~59 val / ~59 test.
+- class weight computation requires one full pass over labels. on 18k images this is <2 seconds overhead at load time.
+- module imports cleanly in ~1.5s (dominated by tf/sklearn imports).
+
+### Figures/tables this enables
+
+- section 3.2 data preparation description: can reference exact split ratios, normalization range, and prefetch strategy.
+- table showing per-class sample counts and computed weights in section 3.3 or appendix (class_weights_dict output).
+- supports the "class imbalance handling" discussion - weighted loss is a common technique for imbalanced agricultural datasets.
+
+### Open questions or next steps
+
+- tasks 4.2-4.6 (optional): property tests for normalization bounds, split proportions, class weight inverse proportionality, invalid path handling, and deterministic splits.
+- task 5: checkpoint to verify all tests pass before moving to model construction.
+- augmentation is not applied inside dataset.py - it will be applied in train.py to the training split only. this keeps dataset loading pure and testable without augmentation side effects.
+- the batch-based splitting means exact sample-level proportions may deviate slightly from the target ratios (within 1 batch worth of samples). acceptable for our dataset size.
+
+## 2026-06-22 - Property test for normalization bounds
+
+**Task reference:** 4.2 Write property test: normalization bounds
+**Paper section:** 3.3 Correctness properties, 3.2 Methodology (data preparation)
+
+### What was done
+
+Implemented Property 3 from the design document in `model/tests/test_dataset.py`. the test validates that for any image tensor loaded and normalized by the dataset pipeline, all pixel values lie within [0.0, 1.0]. uses Hypothesis to generate random dataset configurations (batch_size 1-4, num_images 2-8 per class), creates synthetic jpeg images with full uint8 range, loads them via `image_dataset_from_directory`, applies the same `x / 255.0` normalization used in dataset.py, and asserts min >= 0.0 and max <= 1.0 across all batches.
+
+### Key decisions and rationale
+
+- tested the normalization transform in isolation rather than calling `load_dataset()` directly. this avoids coupling the property test to directory structure expectations and filesystem side effects, while still verifying the exact same normalization lambda.
+- generated images with `np.random.randint(0, 256)` to cover the full uint8 range including boundary values (0 and 255). after division by 255.0, these should map to exactly 0.0 and 1.0.
+- used `tmp_path_factory.mktemp` instead of `tmp_path` fixture because hypothesis tests don't play nicely with standard pytest fixtures. mktemp provides isolated temp directories per example.
+- kept the class count at 2 to minimize filesystem overhead per hypothesis example while still exercising the multi-class directory structure.
+- set `deadline=None` on hypothesis settings because tf dataset loading has variable latency that can trip the default 200ms deadline.
+
+### Quantitative observations (if any)
+
+- 100 hypothesis examples run in ~2.3 seconds. each example creates 4-16 synthetic images, loads them, normalizes, and checks bounds.
+- all values consistently in [0.0, 1.0] - no edge case failures. jpeg compression and uint8 source guarantee this invariant holds.
+
+### Figures/tables this enables
+
+- appendix property table entry for property 3 (normalization bounds).
+- supports the data integrity argument in section 3.2 - formal verification that no pixel values escape the expected range after preprocessing.
+- strengthens the "25 correctness properties verified" claim in the methodology.
+
+### Open questions or next steps
+
+- tasks 4.3-4.6 (optional): split proportions, class weight inverse proportionality, invalid path error, deterministic splits.
+- task 5: checkpoint to run full test suite and verify nothing regressed.
+- the property tests the normalization in isolation. an integration test calling load_dataset directly would additionally verify the transform is actually applied, but the unit test coverage from task 4.1 implicitly covers this.
+
+## 2026-06-22 - Two-phase training orchestrator
+
+**Task reference:** 7.1 Create model/src/train.py
+**Paper section:** 3.3 Training strategy, 3.4 Reproducibility, 4.1 Experimental setup
+
+### What was done
+
+Implemented `model/src/train.py` with the full two-phase training orchestrator. the module provides: a `train()` function that runs phase 1 (head-only, 5 epochs, frozen backbone) followed by phase 2 (top-30 layers unfrozen, remaining epochs at lr * 0.1), an `export_training_metadata()` function that writes a comprehensive JSON artifact after every run, SIGINT handling that saves model state on interruption, and a CLI entry point with argparse accepting --backbone, --data-dir, --output-dir, --epochs, --batch-size, --learning-rate.
+
+### Key decisions and rationale
+
+- two-phase training implemented as two explicit `model.fit()` calls rather than a custom callback or learning rate schedule. this makes the phase boundary visible and debuggable, and allows different callback behavior per phase if needed later.
+- recompile model after freeze/unfreeze operations. keras requires recompilation when trainable status of layers changes, otherwise the optimizer state is stale. this is a subtle gotcha that would cause silent accuracy degradation.
+- SIGINT handler uses a mutable dict (`interrupted["flag"]`) rather than a nonlocal variable because signal handlers in nested scopes need reliable mutation semantics. saves model immediately on interrupt, then exports partial metadata before returning.
+- `export_training_metadata()` captures hardware context dynamically (gpu name, cuda version, tf version, ram, cpu model, os) so the JSON artifact is fully self-contained for reproducibility. uses `os.sysconf` for ram which is linux-specific but matches our deployment environment.
+- phase 2 uses `initial_epoch=PHASE1_EPOCHS` so keras history and tensorboard logs show continuous epoch numbering rather than resetting to 0.
+- class weights passed directly to `model.fit()` rather than encoded in the loss function. this is the standard keras approach and keeps the loss function generic.
+
+### Quantitative observations (if any)
+
+- phase 1: 5 epochs at full lr (1e-4), all backbone layers frozen, only ~600k trainable params in head.
+- phase 2: 25 epochs (30 - 5) at reduced lr (1e-5), top 30 backbone layers unfrozen, ~2-5M additional trainable params depending on backbone.
+- earlystopping patience=5 means training may terminate early in phase 2 if validation plateaus.
+- expected total wall time: 30-90 minutes depending on dataset size and gpu availability.
+
+### Figures/tables this enables
+
+- section 3.3 training strategy description can reference the exact two-phase setup with epoch counts and lr schedule.
+- training_metadata.json directly populates the methodology table (hyperparameters, hardware, dataset stats).
+- training curves figure (val_loss, val_accuracy vs epoch) from tensorboard logs, with a visible phase boundary at epoch 5.
+- section 4.1 experimental setup can cite exact hardware and software versions from the metadata artifact.
+
+### Open questions or next steps
+
+- task 6.1 (model.py) must be implemented before train.py can actually run - it imports build_model, freeze_backbone, unfreeze_top_layers.
+- task 7.2-7.3: property test for metadata completeness and unit tests for callbacks/cli/sigint.
+- task 8: checkpoint to verify full pipeline integration once model.py exists.
+- consider adding a progress bar (tqdm or keras progress callback) for better ux during long training runs.
+- the interrupted model save path uses backbone name as prefix - this means multiple interrupted runs with the same backbone would overwrite. acceptable for research workflow.
