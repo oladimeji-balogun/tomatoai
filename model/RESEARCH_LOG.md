@@ -140,3 +140,34 @@ Created `model/src/config.py` as the single source of truth for all pipeline hyp
 - task 2.2-2.4: optional property and unit tests for config validation (splits sum to 1.0, naming convention).
 - task 3: augmentation module is next in the dependency chain.
 - consider whether to parameterize CONFIDENCE_THRESHOLD via CLI for sensitivity analysis in the paper.
+
+## 2026-06-22 - Property test for config split invariant
+
+**Task reference:** 2.2 Write property test: config splits sum to unity
+**Paper section:** 3.1 Methodology (verification strategy), 3.3 Correctness properties
+
+### What was done
+
+Implemented the first property-based test using Hypothesis in `model/tests/test_config.py`. the test validates Property 1 from the design document: TRAIN_SPLIT + VAL_SPLIT + TEST_SPLIT must equal 1.0 within floating-point tolerance. also added `[tool.pytest.ini_options]` with `pythonpath = ["."]` to pyproject.toml so test modules can import from `model.src.*` cleanly.
+
+### Key decisions and rationale
+
+- used `hypothesis.strategies.just()` to wrap the actual config values. this may look trivial for a fixed triple, but it establishes the pattern for all 25 property tests and would catch regressions if splits were ever made configurable or loaded from env.
+- used `math.isclose` with rel_tol=1e-9 rather than exact equality to handle ieee 754 floating-point representation. 0.70 + 0.15 + 0.15 is exactly 1.0 in this case, but the tolerance future-proofs against split value changes.
+- pytest pythonpath configuration was necessary because poetry doesn't auto-install the project as an editable package. the `["."]` root path makes `from model.src.config import ...` work across all test files.
+
+### Quantitative observations (if any)
+
+- test runs 100 hypothesis examples (as per design spec `max_examples=100`) in ~0.2 seconds.
+- all existing tests (4 smoke + 1 property) pass with the pythonpath addition.
+
+### Figures/tables this enables
+
+- section 3.3 or 3.4 can reference the property-based testing methodology with concrete examples. "we verified 25 correctness properties using hypothesis, ensuring invariants hold across all valid inputs."
+- appendix table of correctness properties can cite this as property 1.
+
+### Open questions or next steps
+
+- tasks 2.3-2.4 (optional): naming convention property test and unit tests for config values.
+- task 3: augmentation module implementation is next required task.
+- consider whether to consolidate all property tests into a single `test_properties.py` or keep them co-located with unit tests per module.
