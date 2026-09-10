@@ -1,0 +1,199 @@
+TomatoAI Mobile Application - Frontend Architecture
+
+Technology Stack
+
+The mobile application is built with React Native 0.74.7, targeting Android and iOS. It runs a quantized TensorFlow Lite model entirely on-device, requiring no network connectivity for diagnosis. The app is written in TypeScript 5.0.4 and uses the Hermes JavaScript engine.
+
+Application Structure
+
+src/
+├── screens/          # 3 navigation screens
+├── components/       # 5 reusable UI components
+├── services/         # inference + treatment lookup
+├── hooks/            # language state management
+├── navigation/       # typed stack navigator
+├── i18n/             # English + Yoruba translations
+├── theme/            # design tokens
+├── utils/            # image preprocessing, class labels
+└── assets/
+    ├── data/         # treatment_rules.json
+    └── model/        # tomato_disease.tflite
+
+User Flow
+
+1. App launches, loads TFLite model and i18n resources in parallel
+2. Home Screen: user takes a photo or selects from gallery
+3. Diagnose Screen: previews the image, user taps "Analyse Leaf"
+4. On-device inference runs (preprocessing + TFLite model)
+5. Result Screen: displays predicted disease, confidence, severity, and localised treatment guidance
+
+On-Device Inference Pipeline
+
+The inference pipeline consists of three stages:
+
+1. Image Preprocessing (utils/imagePreprocess.ts):
+   - Resizes input image to 224x224 pixels using bilinear interpolation
+   - Decodes JPEG to raw RGB pixel data using jpeg-js (pure JS, no native dependencies)
+   - Returns a Uint8Array of 150,528 values (224 x 224 x 3 channels, uint8 range 0-255)
+   - Design choice: jpeg-js was selected over a WebView canvas bridge to avoid cross-thread serialisation overhead on low-end target devices (2GB RAM)
+
+2. Model Execution (services/inferenceService.ts):
+   - Singleton service, model loaded once at app startup via react-native-fast-tflite
+   - Model input: (1, 224, 224, 3) uint8 tensor
+   - Model output: (1, 10) float32 probability distribution (softmax)
+   - Delegate: CPU (NNAPI is unreliable on emulators; CPU works across all devices)
+   - Returns argmax class, confidence score, and full probability distribution
+
+3. Treatment Lookup (services/treatmentService.ts):
+   - Maps predicted disease key to localised treatment data from bundled JSON
+   - Returns disease name, severity level, description, treatment steps, and prevention measures
+
+Disease Classes (10)
+
+The model classifies into these ordered classes (matching training config):
+1. Bacterial Spot
+2. Early Blight
+3. Healthy
+4. Late Blight
+5. Leaf Mold
+6. Septoria Leaf Spot
+7. Spider Mites
+8. Target Spot
+9. Tomato Mosaic Virus
+10. Tomato Yellow Leaf Curl Virus
+
+Internationalisation
+
+The app supports English and Yoruba via i18next. Language preference is persisted to AsyncStorage and restored on next launch. Both UI labels and treatment/disease data are fully translated. The language toggle is accessible from the home screen header.
+
+UI Components
+
+- ConfidenceBadge: colour-coded percentage badge (green >85%, orange 65-85%, red <65%)
+- SeverityPill: disease severity indicator (High/Medium/Low/None) with corresponding colour
+- ResultCard: combines disease name, confidence badge, severity pill, and description
+- TreatmentGuide: collapsible numbered treatment steps with local products/prevention list
+- LanguageToggle: two-segment EN/YO switch
+
+Key Dependencies
+
+| Category | Library | Version | Purpose |
+|----------|---------|---------|---------|
+| ML | react-native-fast-tflite | 1.6.1 | TFLite model loading and execution |
+| Image | @bam.tech/react-native-image-resizer | 3.0.11 | Resize to 224x224 |
+| Image | react-native-image-picker | 8.2.1 | Camera/gallery access |
+| Image | jpeg-js | 0.4.4 | Pure JS JPEG decode |
+| Navigation | @react-navigation/stack | 6.4.1 | Screen navigation |
+| i18n | i18next + react-i18next | 26.3.4 / 17.0.8 | Localisation |
+| Storage | @react-native-async-storage | 2.1.0 | Language persistence |
+| File I/O | react-native-fs | 2.20.0 | Read resized image from disk |
+
+Design Decisions
+
+1. All inference runs on-device with no network dependency, suitable for rural deployment
+2. The quantized int8 model (2.9MB) accepts uint8 input directly, avoiding float conversion overhead
+3. Treatment data is bundled as structured JSON with parallel locale fields, not fetched from an API
+4. Pure JavaScript preprocessing avoids native module complexity and works on the Hermes engine
+5. Singleton service pattern ensures the model is loaded once and reused across diagnoses
+6. Typed navigation params provide compile-time safety across the screen flow
+7. Accessibility roles and labels are applied to all interactive elements
+
+
+---
+
+Experimental Results - Model Training and Evaluation
+
+Dataset
+
+The PlantVillage tomato subset was used for training and evaluation, containing 18,160 labeled images across 10 disease classes. The dataset exhibits class imbalance, with Tomato Mosaic Virus comprising 29.5% of samples (5,350 images) while Tomato Yellow Leaf Curl Virus accounts for only 2.0% (372 images). Class weighting was applied during training to compensate.
+
+Dataset composition:
+- Bacterial Spot: 2,132 (11.7%)
+- Early Blight: 998 (5.5%)
+- Healthy: 1,592 (8.8%)
+- Late Blight: 1,911 (10.5%)
+- Leaf Mold: 954 (5.3%)
+- Septoria Leaf Spot: 1,774 (9.8%)
+- Spider Mites: 1,676 (9.2%)
+- Target Spot: 1,401 (7.7%)
+- Tomato Mosaic Virus: 5,350 (29.5%)
+- Tomato Yellow Leaf Curl Virus: 372 (2.0%)
+
+Data split: 70% training, 15% validation, 15% test (seed=42 for reproducibility).
+
+Training Configuration
+
+- Framework: TensorFlow 2.21.0
+- Strategy: Two-phase transfer learning
+  - Phase 1: 5 epochs, backbone frozen, classification head only, lr=1e-4
+  - Phase 2: 25 epochs, top 30 backbone layers unfrozen, lr=1e-5
+- Batch size: 32
+- Loss: CategoricalCrossentropy with label_smoothing=0.1
+- Regularization: Dropout(0.3) in classification head
+- Class imbalance: sklearn balanced class weights
+- Callbacks: EarlyStopping (patience=5), ReduceLROnPlateau (patience=3, factor=0.5), ModelCheckpoint (best val_accuracy)
+- Hardware: Quadro T2000 GPU, 31GB RAM, CUDA 12.5.1, Linux 6.8.0-124-generic
+
+Backbone Comparison Results
+
+Three backbone architectures were evaluated under identical conditions:
+
+| Backbone | Test Accuracy | Macro F1 | Uncertain % | Model Size (INT8) | Avg Latency (ms) | Training Time |
+|----------|---------------|----------|-------------|-------------------|-------------------|---------------|
+| ResNet50 | 99.85% | 99.77% | 4.71% | 23.39 MB | 93.26 ms | 47.4 min |
+| EfficientNetB0 | 99.38% | 99.15% | 5.37% | 4.86 MB | 18.02 ms | 22.7 min |
+| MobileNetV2 | 99.16% | 98.71% | 8.37% | 2.77 MB | 13.61 ms | 17.5 min |
+
+Note: Test accuracy and Macro F1 reported on confident predictions only (confidence >= 0.6 threshold). Uncertain predictions are excluded from these metrics.
+
+Unfiltered results (all predictions included):
+
+| Backbone | Accuracy | Macro F1 |
+|----------|----------|----------|
+| ResNet50 | 99.12% | 98.84% |
+| EfficientNetB0 | 98.21% | 97.84% |
+| MobileNetV2 | 96.75% | 95.66% |
+
+Selected Model: MobileNetV2 (INT8 Quantized)
+
+MobileNetV2 was selected as the deployment model based on the best trade-off between accuracy and mobile deployment constraints:
+- Model size: 2.77 MB (well under the 5 MB target for offline mobile deployment)
+- Inference latency: 13.61 ms average (well under the 200 ms responsiveness threshold)
+- Test accuracy: 99.16% on confident predictions, 96.75% unfiltered
+
+Per-Class Performance (MobileNetV2, Release Model)
+
+| Disease Class | Precision | Recall | F1 Score |
+|---------------|-----------|--------|----------|
+| Bacterial Spot | 0.9899 | 1.0000 | 0.9949 |
+| Early Blight | 0.9216 | 0.9495 | 0.9353 |
+| Healthy | 1.0000 | 1.0000 | 1.0000 |
+| Late Blight | 0.9963 | 0.9819 | 0.9891 |
+| Leaf Mold | 1.0000 | 0.9779 | 0.9888 |
+| Septoria Leaf Spot | 0.9873 | 0.9832 | 0.9853 |
+| Spider Mites | 0.9867 | 0.9911 | 0.9889 |
+| Target Spot | 0.9837 | 0.9945 | 0.9891 |
+| Tomato Mosaic Virus | 1.0000 | 0.9987 | 0.9994 |
+| Tomato Yellow Leaf Curl Virus | 1.0000 | 1.0000 | 1.0000 |
+
+Confidence Analysis
+
+The model applies a confidence threshold of 0.6 to separate reliable predictions from uncertain ones:
+- Total test predictions: 2,736
+- Predictions above threshold (confident): 2,507 (91.6%)
+- Predictions below threshold (uncertain): 229 (8.4%)
+- Accuracy on confident predictions: 99.16%
+- Accuracy on all predictions: 96.75%
+- Delta: +2.41 percentage points when filtering uncertain predictions
+
+This filtering mechanism ensures that users are only shown high-confidence diagnoses, with uncertain results flagged appropriately in the mobile interface.
+
+Verification and Reproducibility
+
+The complete ML pipeline is verified by 59 automated tests including 16 property-based tests (Hypothesis framework) covering 25 formal correctness properties. The full test suite executes in under 37 seconds. Properties verified include:
+- Configuration splits sum to unity
+- Normalization bounds [0, 1] on all preprocessed pixels
+- Augmentation pipeline is identity at inference time
+- Model factory produces correct architectures for all backbones
+- Evaluation metrics match sklearn within 1e-6 tolerance
+- Confidence thresholding correctly partitions predictions
+- TFLite conversion preserves softmax output distribution

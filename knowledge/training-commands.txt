@@ -1,0 +1,20 @@
+poetry run python -m model.src.train \
+  --backbone mobilenetv2 \
+  --data-dir model/data/plantvillage \
+  --output-dir model/outputs/mobilenetv2
+
+poetry run python -m model.src.train \
+  --backbone efficientnetb0 \
+  --data-dir model/data/plantvillage \
+  --output-dir model/outputs/efficientnetb0
+
+poetry run python -m model.src.train \
+  --backbone resnet50 \
+  --data-dir model/data/plantvillage \
+  --output-dir model/outputs/resnet50
+
+
+
+poetry run python -m model.scripts.run_evaluation
+
+PYTHONPATH=. poetry run python model/scripts/package_model.py
