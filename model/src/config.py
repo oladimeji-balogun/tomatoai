@@ -4,6 +4,9 @@ all hyperparameters and constants live here. other modules import directly
 from this file - no functions, no classes, just data.
 """
 
+# model version - bump this when the architecture, class list, or input spec changes
+MODEL_VERSION: str = "1.0.0"
+
 # image and model architecture
 IMAGE_SIZE: tuple[int, int] = (224, 224)
 NUM_CLASSES: int = 10
