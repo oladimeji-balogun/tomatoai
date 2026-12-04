@@ -1,8 +1,27 @@
-# TomatoAI ML Pipeline
+# TomatoAI: Offline Tomato Disease Detection
 
-Machine learning pipeline for tomato plant disease classification, targeting deployment on mid-range Android devices via a quantized TFLite model. Classifies tomato leaf images into 10 disease categories using transfer learning with two-phase training across three backbone architectures (MobileNetV2, EfficientNetB0, ResNet50).
+Training and evaluation pipeline behind **TomatoAI**, an offline, bilingual (English/Yoruba) mobile app that diagnoses tomato leaf diseases on the phone itself, for farmers with little or no internet access.
 
-Built for SOCTHADICKconf'26.
+The pipeline trains three transfer-learning backbones (MobileNetV2, EfficientNetB0, ResNet50) on the PlantVillage tomato subset, compares them on accuracy, model size and latency, exports INT8 TensorFlow Lite models, and reports confidence-based selective prediction and calibration.
+
+- **Paper:** O. O. Obe and O. Balogun, "An AI-Powered Offline Diagnostic Tool for Early Detection of Tomato Diseases to Support Sustainable Agriculture in Low-Connectivity Regions," Society for the Advancement of ICT & Comparative Knowledge (SOCTHADICK) Conference, 2026.
+- **Mobile app:** [oladimeji-balogun/tomatoai-app](https://github.com/oladimeji-balogun/tomatoai-app) (React Native, on-device TFLite inference)
+
+## Results
+
+PlantVillage tomato subset: 18,160 images, 10 classes, 70/15/15 split (seed 42). Test set: 2,736 images.
+
+| Backbone | Accuracy (all) | Macro F1 (all) | INT8 size | Avg latency* |
+|---|---|---|---|---|
+| ResNet50 | 99.12% | 98.84% | 23.39 MB | 93.26 ms |
+| EfficientNetB0 | 98.21% | 97.84% | 4.86 MB | 18.02 ms |
+| **MobileNetV2 (deployed)** | 96.75% | 95.66% | **2.77 MB** | **13.61 ms** |
+
+\*TFLite interpreter latency in the development environment (workstation and Android emulator), not a physical-phone benchmark.
+
+**Selective prediction.** The app shows a definite diagnosis only when confidence is at least 0.6. For MobileNetV2 this covers 91.6% of test images, with 99.16% accuracy on that subset (about 0.9% selective risk); the other 8.4% are flagged as uncertain. Expected calibration error is about 0.10, so confidences are best read as a ranking signal rather than exact probabilities. `paper-figures/fig10_coverage_risk_curve.png` shows the full accuracy-coverage curve for all three backbones.
+
+**Limitations.** All numbers come from PlantVillage, which was photographed under controlled conditions. Accuracy on field photos is untested (the `futa_field` evaluation is implemented but has not been run), and each backbone was trained with a single seed.
 
 ## Hardware Requirements
 
@@ -16,8 +35,8 @@ Built for SOCTHADICKconf'26.
 
 ```bash
 # clone the repository
-git clone <repo-url>
-cd tomato-project
+git clone https://github.com/oladimeji-balogun/tomatoai.git
+cd tomatoai
 
 # install dependencies via poetry
 poetry install
@@ -164,3 +183,7 @@ model/
 | 7 | Target_Spot |
 | 8 | Tomato_mosaic_virus |
 | 9 | Tomato_Yellow_Leaf_Curl_Virus |
+
+## License
+
+MIT. See [LICENSE](LICENSE). The PlantVillage dataset is distributed under its own license.

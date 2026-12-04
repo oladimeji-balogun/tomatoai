@@ -1,9 +1,9 @@
 [project]
-name = "tomato-project"
+name = "tomatoai"
 version = "0.1.0"
-description = ""
+description = "Offline tomato leaf disease classification for low-cost Android phones"
 authors = [
-    {name = "Oladimeji",email = "boladimeji834@gmail.com"}
+    {name = "Oladimeji Balogun",email = "oladimejibee.me@gmail.com"}
 ]
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
