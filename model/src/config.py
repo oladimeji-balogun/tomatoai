@@ -28,7 +28,12 @@ RANDOM_SEED: int = 42
 # inference
 CONFIDENCE_THRESHOLD: float = 0.6
 
-# ordered class labels (index 0-9)
+# ordered class labels (index 0-9).
+# this order must match tf.keras.utils.image_dataset_from_directory, which
+# assigns indices by sorting the class directory names. python sorts uppercase
+# before lowercase, so "Tomato_Yellow_Leaf_Curl_Virus" (capital y) precedes
+# "Tomato_mosaic_virus" (lowercase m). getting this wrong silently swaps the
+# two virus classes at inference time.
 DISEASE_CLASSES: list[str] = [
     "Bacterial_spot",
     "Early_blight",
@@ -38,6 +43,6 @@ DISEASE_CLASSES: list[str] = [
     "Septoria_leaf_spot",
     "Spider_mites",
     "Target_Spot",
-    "Tomato_mosaic_virus",
     "Tomato_Yellow_Leaf_Curl_Virus",
+    "Tomato_mosaic_virus",
 ]
