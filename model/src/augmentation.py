@@ -20,7 +20,11 @@ def build_augmentation_pipeline(training: bool = True) -> tf.keras.Sequential:
         tensors normalised to [0, 1].
     """
     if not training:
-        return tf.keras.Sequential([], name="augmentation_inference")
+        # keras 3 raises on empty Sequential, so use a lambda identity layer
+        return tf.keras.Sequential(
+            [tf.keras.layers.Lambda(lambda x: x)],
+            name="augmentation_inference",
+        )
 
     return tf.keras.Sequential(
         [

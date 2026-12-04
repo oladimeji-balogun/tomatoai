@@ -210,8 +210,20 @@ tempCodeRunnerFile.py
 .pypirc
 
 .kiro/
-model/RESEARCH_LOG.md
-RESEARCH_LOG.md
+
+# Model artifacts
+model/data/
+model/assets/*.tflite
+*.tflite
+*.h5
+# training run artifacts (checkpoints, tflite exports, tensorboard logs, gradcam)
+model/outputs/
+output/
+logs/
+# stray export produced when running the exporter from the wrong cwd
+/training_history_export.csv
+# system package artifact, not part of the project
+cuda-keyring_*.deb
 # Marimo
 marimo/_static/
 marimo/_lsp/
